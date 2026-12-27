@@ -28,6 +28,7 @@ jobs:
       BUNDLE_ID:          ${{ fromJSON(inputs.config).bundle_id }}
       REPORT_URL:         ${{ fromJSON(inputs.config).report_url }}
       BUILD_TYPE:         ${{ fromJSON(inputs.config).build_type }}
+      APK_FOR:            ${{ fromJSON(inputs.config).apk_for }}
       SKIP_ARTIFACT_UPLOAD: ${{ fromJSON(inputs.config).skip_artifact_upload }}
       SKIP_GITHUB_ARTIFACT: ${{ fromJSON(inputs.config).skip_github_artifact }}
     steps:
@@ -598,6 +599,23 @@ jobs:
           JS
           BASH
           lov_report run "Create the Android project" bash /tmp/lov_expo_android.sh
+      - name: Choose the chip types
+        shell: bash
+        run: |
+          # An .apk for phones and tablets carries ARM code only: every phone
+          # and tablet runs it, and the file is smaller (a React Native build
+          # also compiles its native code for two chip types instead of four).
+          # Chromebooks with Intel or AMD chips, and emulators on such
+          # computers, need the x86 code too. An .aab keeps every chip type the
+          # project lists: Google Play sends each phone its own part.
+          if [ "$BUILD_TYPE" != "apk" ]; then exit 0; fi
+          if [ "${APK_FOR:-}" = "chromebook" ]; then
+            echo "CORENNA_GRADLE_ABI_ARG=-PreactNativeArchitectures=armeabi-v7a,arm64-v8a,x86,x86_64" >> "$GITHUB_ENV"
+            lov_report log "APK for Chromebooks and emulators: ARM and x86 code (arm64-v8a, armeabi-v7a, x86, x86_64)" info
+          else
+            echo "CORENNA_GRADLE_ABI_ARG=-PreactNativeArchitectures=arm64-v8a,armeabi-v7a" >> "$GITHUB_ENV"
+            lov_report log "APK for phones and tablets: ARM code only (arm64-v8a, armeabi-v7a)" info
+          fi
       - name: Use the build machine's Java for Gradle
         working-directory: ${{ env.APP_DIR }}
         shell: bash
@@ -805,7 +823,7 @@ jobs:
       - name: Build Android artifact
         working-directory: ${{ env.APP_DIR }}/android
         shell: bash
-        run: lov_report run "Gradle build" corenna_maven_retry bash -lc 'chmod +x ./gradlew && ./gradlew "$ANDROID_BUILD_TASK" --no-daemon -Pversion="$APP_VERSION" -PversionCode="$BUILD_NUMBER" -PcorennaVersionCode="$BUILD_NUMBER"'
+        run: lov_report run "Gradle build" corenna_maven_retry bash -lc 'chmod +x ./gradlew && ./gradlew "$ANDROID_BUILD_TASK" --no-daemon -Pversion="$APP_VERSION" -PversionCode="$BUILD_NUMBER" -PcorennaVersionCode="$BUILD_NUMBER" ${CORENNA_GRADLE_ABI_ARG:+"$CORENNA_GRADLE_ABI_ARG"}'
       - name: Report the Android target
         if: success()
         working-directory: ${{ env.APP_DIR }}
